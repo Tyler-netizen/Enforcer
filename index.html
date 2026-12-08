@@ -5,6 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Enforcer</title>
 <meta name="theme-color" content="#1755bc">
+<script>/* 2.9.29: opening animation. Decide before the first paint whether to show it, and which theme it uses */
+try { var h = document.documentElement, d = JSON.parse(localStorage.getItem('enforcer_v1') || '{}'), u = d.ui || {};
+  if (u.theme === 'light' || u.theme === 'dark') h.dataset.theme = u.theme;
+  if (u.splash === false || sessionStorage.getItem('enf_splash') === '1') h.classList.add('nosplash'); } catch(e){}
+</script>
 <meta name="mobile-web-app-capable" content="yes">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" type="image/svg+xml" href="logo.svg" media="(prefers-color-scheme: light)">
@@ -21,6 +26,22 @@ body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,san
 h1{font:700 26px Georgia,serif;margin:0;padding:18px 16px 2px;background:linear-gradient(90deg,var(--ink) 30%,var(--acc));-webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-fill-color:transparent}
 .top{display:flex;justify-content:space-between;align-items:flex-end;padding-right:14px}
 #themeBtn{font-size:14px;padding:6px 10px;margin-bottom:4px}
+
+/* OPENING ANIMATION (2.9.29): the E logo pops in, then n f o r c e r fly in and assemble beside it */
+#splash{--st:#1755bc;--se:#fff;--sr:transparent;position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:var(--bg);transition:opacity .35s ease;cursor:pointer}
+:root[data-theme=dark] #splash{--st:#0f1c42;--se:#e8eeff;--sr:#3b6fe0}
+@media (prefers-color-scheme:dark){:root:not([data-theme]) #splash{--st:#0f1c42;--se:#e8eeff;--sr:#3b6fe0}}
+#splash.out{opacity:0;pointer-events:none}
+html.nosplash #splash{display:none}
+.sp-row{display:flex;align-items:center;gap:.06em;font:700 clamp(34px,11vw,52px) Georgia,serif;color:var(--ink)}
+.sp-logo{width:1.45em;height:1.45em;margin-right:.1em;flex:none;animation:spLogo .6s cubic-bezier(.34,1.56,.64,1) both}
+.sp-logo .sp-s{transform-box:fill-box;transform-origin:center;animation:spTwinkle 1.1s ease-in-out 1.45s 2 both}
+.sp-l{display:inline-block;animation:spLetter .65s cubic-bezier(.34,1.56,.64,1) var(--d) both}
+@keyframes spLogo{0%{transform:scale(.2) rotate(-28deg);opacity:0}100%{transform:none;opacity:1}}
+@keyframes spLetter{0%{transform:translate(var(--x),var(--y)) rotate(var(--r)) scale(.4);opacity:0;filter:blur(6px)}100%{transform:none;opacity:1;filter:blur(0)}}
+@keyframes spTwinkle{0%,100%{transform:scale(1)}50%{transform:scale(1.5) rotate(20deg)}}
+html[data-motion=off] .sp-logo,html[data-motion=off] .sp-l,html[data-motion=off] .sp-s{animation:none}
+@media (prefers-reduced-motion:reduce){.sp-logo,.sp-l,.sp-s{animation:none!important}}
 /* FLOATING HEADER (2.9.14): title, greeting, date, clock, daily quote and theme button stay on screen on every page, even when scrolled */
 .fh{position:sticky;top:0;z-index:4;padding:calc(env(safe-area-inset-top) + 6px) 0 8px;background:color-mix(in srgb,var(--card) 82%,transparent);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
 .fhin{max-width:620px;margin:auto;padding:0 14px}
@@ -199,6 +220,7 @@ html[data-motion=off] *,html[data-motion=off] *::before,html[data-motion=off] *:
 </style>
 </head>
 <body>
+<div id="splash" aria-hidden="true"><div class="sp-row"><svg class="sp-logo" viewBox="0 0 466 466"><rect width="466" height="466" rx="75" style="fill:var(--st)"/><rect x="2.5" y="2.5" width="461" height="461" rx="72.5" style="fill:none;stroke:var(--sr);stroke-width:5"/><path d="M119.00 86.25 118.75 379.25 347.00 379.50 346.75 322.25 181.25 322.25 179.75 321.25 179.75 262.75 180.75 261.50 308.75 261.50 309.50 225.00 309.00 204.25 180.50 204.00 180.00 144.25 181.00 143.50 341.25 143.50 341.50 102.50 340.50 98.00 337.50 92.50 332.50 88.25 326.00 86.25ZM146.25 112.25 314.00 112.00 315.00 112.75 315.25 125.25 314.25 127.00 161.00 127.25 160.50 215.50 147.25 229.75 281.00 230.00 282.50 231.00 282.75 243.25 281.50 244.75 161.00 245.00 160.75 338.50 319.50 338.75 320.50 340.75 320.50 352.50 319.75 353.25 146.50 353.50 145.50 352.75 145.50 113.25Z" style="fill:var(--se)" fill-rule="evenodd"/><path class="sp-s" d="M351.75 52.25 351.25 52.25 349.25 59.00 347.75 62.00 346.00 64.75 343.25 67.50 341.25 69.00 337.50 71.00 331.25 73.00 329.25 73.25 329.25 73.75 330.00 74.25 332.50 74.75 333.75 75.50 335.25 75.75 340.00 77.75 343.00 79.75 345.50 82.25 347.25 84.75 349.00 88.25 350.25 93.00 351.00 94.50 351.00 95.50 351.50 95.50 352.75 91.00 354.75 86.25 356.75 83.00 360.00 79.75 365.50 76.50 366.25 76.50 367.25 75.75 368.75 75.50 373.25 73.75 373.25 73.25 370.75 73.00 363.25 70.25 359.00 67.25 356.75 64.75 354.50 61.00 353.50 57.75 352.75 56.50Z" style="fill:var(--se)"/><path class="sp-s" d="M370.00 46.75 368.50 50.00 366.50 51.75 363.75 53.00 363.75 53.50 365.50 53.75 367.25 54.75 369.00 56.50 370.25 59.25 371.00 59.25 371.50 57.50 372.75 55.75 375.00 54.00 376.50 53.50 376.50 53.00 373.25 51.25 371.50 49.25 370.75 48.00 370.50 46.75Z" style="fill:var(--se)"/></svg><span class="sp-l" style="--x:-140px;--y:-120px;--r:-50deg;--d:0.42s">n</span><span class="sp-l" style="--x:60px;--y:140px;--r:40deg;--d:0.49s">f</span><span class="sp-l" style="--x:-80px;--y:110px;--r:-30deg;--d:0.56s">o</span><span class="sp-l" style="--x:120px;--y:-100px;--r:60deg;--d:0.63s">r</span><span class="sp-l" style="--x:-60px;--y:130px;--r:-45deg;--d:0.70s">c</span><span class="sp-l" style="--x:150px;--y:90px;--r:35deg;--d:0.77s">e</span><span class="sp-l" style="--x:90px;--y:-130px;--r:-60deg;--d:0.84s">r</span></div></div>
 <div id="bg" aria-hidden="true"><i></i><i></i><i></i></div>
 <header id="fh" class="fh"><div class="fhin">
   <div class="fh1"><h1>Enforcer <small id="ver" style="font:12px system-ui,sans-serif;color:var(--mut)"></small></h1><button id="themeBtn" type="button"></button></div>
@@ -236,7 +258,7 @@ html[data-motion=off] *,html[data-motion=off] *::before,html[data-motion=off] *:
 <script>
 /* ---------- 1. DATA: saved in localStorage so it works offline ---------- */
 const KEY = 'enforcer_v1';
-const VERSION = '2.9.27';   // shown next to the title and written into backup files
+const VERSION = '2.9.29';   // shown next to the title and written into backup files
 const DAYS = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
 const STATES = ['new','learning','revised'];
 let db = load();
@@ -834,7 +856,7 @@ function lookBody(){
     + '<div class="mut" style="margin-top:12px">Background</div><div class="row" style="margin-top:6px">'+BGS.map(o => b('bg', o[0], o[1], bg === o[0])).join('')+'</div>'
     + '<div class="mut" style="margin-top:12px">Cards</div><div class="row" style="margin-top:6px">'+CARDS.map(o => b('cardstyle', o[0], o[1], (u.card || 'gradient') === o[0])).join('')+'</div>'
     + '<div class="mut" style="margin-top:12px">Accent colour</div><div class="row" style="margin-top:6px">'+HUES.map(o => '<button class="sw'+(hue === o[1] ? ' on' : '')+'" style="background:hsl('+o[1]+' 80% 50%)" data-act="hue" data-v="'+o[1]+'" title="'+o[0]+'" aria-label="'+o[0]+'"></button>').join('')+'</div>'
-    + '<div class="row" style="margin-top:12px"><button data-act="motion">'+(u.motion === 'off' ? 'Animations off' : 'Animations on')+'</button><button data-act="quoteTog">'+(u.quote === false ? 'Daily quote off' : 'Daily quote on')+'</button></div>'
+    + '<div class="row" style="margin-top:12px"><button data-act="motion">'+(u.motion === 'off' ? 'Animations off' : 'Animations on')+'</button><button data-act="quoteTog">'+(u.quote === false ? 'Daily quote off' : 'Daily quote on')+'</button><button data-act="splashTog">'+(u.splash === false ? 'Opening animation off' : 'Opening animation on')+'</button></div>'
     + '<div class="mut" style="margin-top:8px">These choices belong to this device and are not part of a backup.</div>';
 }
 function viewPlan(){
@@ -2265,6 +2287,7 @@ document.addEventListener('click', e => {
   if (a==='cardstyle'){ db.ui.card = b.dataset.v; applyTheme(); }
   if (a==='hue'){ db.ui.hue = +b.dataset.v; applyTheme(); }
   if (a==='quoteTog'){ db.ui.quote = db.ui.quote === false; }
+  if (a==='splashTog'){ db.ui.splash = db.ui.splash === false; }
   if (a==='motion'){ db.ui.motion = db.ui.motion === 'off' ? 'on' : 'off'; applyTheme(); }
   if (a==='undo' && en){ en.status = 'planned'; const tp = topicOf(v,en); if (tp && en.prevTopic){ tp.status = en.prevTopic; delete en.prevTopic; } }
   if (a==='openRes'){ open = b.dataset.d+'|'+b.dataset.k; mode = 'res'; }
@@ -2494,6 +2517,13 @@ if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)){
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 }
 applyTheme(); renderTimer(); render(); check();
+(function(){   // 2.9.29: show the opening animation once per visit (tap to skip), then fade it out
+  const sp = document.getElementById('splash'); if (!sp) return;
+  try { if (sessionStorage.getItem('enf_splash') === '1' || db.ui.splash === false){ sp.remove(); return; } sessionStorage.setItem('enf_splash', '1'); } catch(e){}
+  const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches || db.ui.motion === 'off';
+  const hide = () => { if (sp.classList.contains('out')) return; sp.classList.add('out'); setTimeout(() => sp.remove(), 400); };
+  sp.addEventListener('click', hide); setTimeout(hide, calm ? 700 : 2100);
+})();
 </script>
 </body>
 </html>
