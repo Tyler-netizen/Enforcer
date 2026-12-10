@@ -258,7 +258,7 @@ html[data-motion=off] *,html[data-motion=off] *::before,html[data-motion=off] *:
 <script>
 /* ---------- 1. DATA: saved in localStorage so it works offline ---------- */
 const KEY = 'enforcer_v1';
-const VERSION = '2.9.29';   // shown next to the title and written into backup files
+const VERSION = '2.9.33';   // shown next to the title and written into backup files
 const DAYS = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
 const STATES = ['new','learning','revised'];
 let db = load();
@@ -1241,15 +1241,28 @@ async function spCompare(){
   catch(e){ toast(/JSON|token|Unexpected/i.test(e.message) ? 'The AI’s answer could not be read. Try again, or retake the photo.' : e.message); }
   busy = ''; render();
 }
+/* ---------- TWO QUESTION SIDES (2.9.31) ----------
+   A question in a subject's bank remembers which test used it first: use = 'study' (the test at the end of a study session) or 'chat' (the test after a tutor chat).
+   The two tests never take a question the other side used, and the AI is told what the other side already asked so it does not repeat or reword it. */
+const qNorm = x => String(x || '').toLowerCase().trim();
+const QSTOP = new Set('what which who whom whose when where why how does did are was were the and for with that this these those from into onto your you following correct true false not can could would should will has have had its their than then also best most main used use one all any'.split(' '));
+const qWords = t => new Set(String(t || '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter(w => w.length > 2 && !QSTOP.has(w)));
+const qSame = (a, b) => { const A = qWords(a), B = qWords(b); if (!A.size || !B.size) return false; let n = 0; A.forEach(w => { if (B.has(w)) n++; }); return n/(A.size + B.size - n) >= .6; };
+const qSide = q => q.use || (q.from === 'chat' ? 'chat' : null);
+const qFree = (q, side) => { const u = qSide(q); return !u || u === side; };
+const qOther = (sub, side, topic) => (sub.bank || []).filter(q => qSide(q) && qSide(q) !== side && qNorm(q.topic) === qNorm(topic));
+const qAvoid = list => list.length ? '\nThe student has already met these questions in earlier tests and quizzes. Do NOT repeat them or ask the same thing in different words; test other points:\n'+list.slice(0, 15).map(q => '- '+String(q.q).slice(0, 160)).join('\n')+'\n' : '';
+const qFresh = (x, list) => !list.some(o => qSame(o.q, x.q));
 async function spTestStart(){
-  const sub = db.subjects.find(x => x.id === sp.sid), tp = sub.topics.find(x => x.id === sp.tid), norm = x => String(x || '').toLowerCase().trim();
-  let qs = (sub.bank || []).filter(q => norm(q.topic) === norm(tp.name)).sort((a, b) => (b.wrong || 0) - (a.wrong || 0)).slice(0, 5);
+  const sub = db.subjects.find(x => x.id === sp.sid), tp = sub.topics.find(x => x.id === sp.tid), norm = qNorm, other = qOther(sub, 'study', tp.name);
+  let qs = (sub.bank || []).filter(q => norm(q.topic) === norm(tp.name) && qFree(q, 'study') && qFresh(q, other)).sort((a, b) => (b.wrong || 0) - (a.wrong || 0)).slice(0, 5);
+  qs.forEach(q => { if (!q.use) q.use = 'study'; });
   if (qs.length < 5){
     busy = 'sp'; render(); const notes = topicNotes(sub, tp);
     try {
       const gen = parseJSON(await callAI('Write '+(5 - qs.length)+' multiple-choice questions on the topic "'+tp.name+'" of "'+sub.name+'". '+(notes ? 'Use ONLY these notes and skip anything they do not cover:\n'+notes : 'No notes were given, so use standard general knowledge.')
-        + ' Write maths in plain readable text, never LaTeX. Return ONLY JSON: [{"q":"","options":["","","",""],"answer":0,"why":""}] where answer is the index of the correct option.'));
-      const add = gen.filter(x => x && x.q && Array.isArray(x.options) && x.options.length >= 2 && x.answer >= 0 && x.answer < x.options.length).map(x => Object.assign({}, x, { topic:tp.name, id:uid(), wrong:0 }));
+        + qAvoid(other)+' Write maths in plain readable text, never LaTeX. Return ONLY JSON: [{"q":"","options":["","","",""],"answer":0,"why":""}] where answer is the index of the correct option.'));
+      const add = gen.filter(x => x && x.q && Array.isArray(x.options) && x.options.length >= 2 && x.answer >= 0 && x.answer < x.options.length && qFresh(x, other)).slice(0, 5 - qs.length).map(x => Object.assign({}, x, { topic:tp.name, id:uid(), wrong:0, use:'study' }));
       sub.bank = (sub.bank || []).concat(add); qs = qs.concat(add);
     } catch(e){ toast(/JSON|token|Unexpected/i.test(e.message) ? 'The AI’s questions could not be read. Try again.' : e.message); }
     busy = '';
@@ -1280,7 +1293,7 @@ function spReport(r, srcNote){
     + ((r.errors || []).length ? '<div style="margin-top:10px"><b class="late">Check these</b>'+r.errors.map(e => '<div style="margin-top:4px">You wrote: '+esc(pretty(e.said))+'<div class="mut">Correct: '+esc(pretty(e.correct))+'</div></div>').join('')+'</div>' : '')+'</div>';
 }
 function viewStudy(){
-  if (!db.subjects.length || !db.subjects.some(s => s.topics.length)) return empty('Add subjects with topics in the Subjects tab, then I can tell you where to start.');
+  if (!db.subjects.length) return empty('Add a subject in the Subjects tab, then you can study it here.');   // 2.9.30: a subject no longer needs topics
   if (!sp) return studyHome();
   const sub = db.subjects.find(x => x.id === sp.sid), tp = sub && sub.topics.find(x => x.id === sp.tid); if (!tp){ sp = null; return studyHome(); }
   const hue = subHue(sub.id), hasNotes = !!(sub.notes || '').trim(), B = busy === 'sp';
@@ -1343,10 +1356,14 @@ function studyHome(){
   const row = (x, big) => '<div class="card sc'+(big ? ' hero' : '')+'" style="--sc:'+subHue(x.s.id)+'"><div class="mut">'+(big ? '🎯 Start here' : esc(x.s.name))+'</div><b style="font-size:'+(big ? '20' : '16')+'px">'+(big ? esc(x.s.name)+' · ' : '')+esc(x.tp.name)+'</b>'
     + '<div class="meter" style="margin-top:8px"><i data-w="'+topicM(x.tp)+'"></i></div><div class="mut" style="margin-top:4px">'+x.why.map(esc).join(' · ')+'</div>'
     + '<div class="row" style="margin-top:8px"><button class="'+(big ? 'pri grow' : '')+'" data-act="spGo" data-s="'+x.s.id+'" data-t="'+x.tp.id+'">'+(big ? '▶ Start studying this' : 'Start')+'</button></div></div>';
-  let h = '<div class="mut" style="margin:4px 2px">No more wondering where to begin. I pick the topic that matters most right now, then we work through it together.</div>' + row(f, true);
+  let h = f ? '<div class="mut" style="margin:4px 2px">No more wondering where to begin. I pick the topic that matters most right now, then we work through it together.</div>' + row(f, true)
+    : '<div class="card mut">None of your subjects has topics yet, so I cannot pick where to start. Choose a subject below and type what you want to study.</div>';
   if (c.length > 1) h += sect('sp_alt', '↔ Other good options', 'next best', c.slice(1, 4).map(x => row(x, false)).join(''), false);
-  const own = db.subjects.find(x => x.id === spPickSub) || db.subjects.find(x => x.topics.length);
-  h += sect('sp_own', '✋ Choose my own topic', '', '<div class="row"><select id="spSub" class="grow">'+optHtml(db.subjects.filter(x => x.topics.length).map(x => [x.id, x.name]), own.id)+'</select><select id="spTop" class="grow">'+optHtml(own.topics.map(x => [x.id, x.name]), spPickTop || own.topics[0].id)+'</select></div><div class="row" style="margin-top:8px"><button class="pri grow" data-act="spGoOwn">Start</button></div>', false);
+  const own = db.subjects.find(x => x.id === spPickSub) || db.subjects[0], hasT = own.topics.length > 0;   // 2.9.30: any subject can be chosen; with no topics, I type what to study and the topic is created
+  h += sect('sp_own', '✋ Choose my own subject', '', '<div class="row"><select id="spSub" class="grow">'+optHtml(db.subjects.map(x => [x.id, x.name+(x.topics.length ? '' : ' (no topics yet)')]), own.id)+'</select>'
+    + (hasT ? '<select id="spTop" class="grow">'+optHtml(own.topics.map(x => [x.id, x.name]), spPickTop || own.topics[0].id)+'</select>' : '')+'</div>'
+    + '<input id="spNew" placeholder="'+(hasT ? 'Or type a topic that is not listed' : 'What to study? Empty = overview')+'" style="width:100%;margin-top:8px">'
+    + '<div class="row" style="margin-top:8px"><button class="pri grow" data-act="spGoOwn">Start</button></div>', !f);
   if (due.length) h += sect('sp_due', '🔁 Review due', due.length+' topic'+(due.length === 1 ? '' : 's'), due.slice(0, 6).map(x => row(x, false)).join(''), due.length > 0 && due.length <= 3);
   const hist = db.study.slice(0, 6);
   h += sect('sp_hist', '🗒 Recent sessions', hist.length ? hist.length+' shown' : 'none yet', hist.length ? hist.map(x => { const s = db.subjects.find(y => y.id === x.sid), tp = s && s.topics.find(y => y.id === x.tid); return '<div style="--sc:'+subHue(x.sid)+';margin:8px 0"><span class="dot"></span><b>'+esc(s ? s.name : '')+' · '+esc(tp ? tp.name : '')+'</b><div class="mut">'+x.d+' · '+x.mins+' min'+(x.src === 'tutor' ? ' · tutor chat '+x.tutor+'%'+(x.test !== null && x.test !== undefined ? ' + test '+x.test+'%' : '') : x.test !== null ? ' · test '+x.test+'%' : '')+' · mastery '+x.before+'% → '+x.after+'%</div></div>'; }).join('') : '<div class="mut">Your finished sessions show up here.</div>', false);
@@ -1476,7 +1493,7 @@ function undoRecord(chat){
   delete chat.rec; return true;
 }
 /* ---------- CHAT + TEST (2.9.4) ----------
-   After the chat has been read, a short test can follow. Up to 2 questions come from the saved questions (the ones I miss most), the rest are written from the
+   After the chat has been read, a short test can follow. All its questions are new (2.9.33), written from the
    chat itself (and my notes, if any), and are kept in the subject's question bank. The chat estimate and the test result are combined per topic:
    40% chat + 60% test. With a test the cap of 85% no longer applies, and the result counts with more weight (65% the first time, 45% after).
    The test scores also go into the Progress tab's Quiz scores chart (and are removed again by Undo). */
@@ -1489,24 +1506,32 @@ function readRecInputs(){
 async function ctStart(){
   const D = recDraft; if (!D || ctBusy) return;
   const use = D.items.filter(i => i.inc); if (!use.length){ toast('Tick at least one topic first.', true); return; }
-  const norm = x => String(x || '').toLowerCase().trim(), qs = [];
+  /* 2.9.33: every question in this test is new for variety. None is taken from the saved bank, and none may be like a question already asked on the same topics
+     (in any test or quiz) or like another question in this test. Questions that are too similar are dropped and the AI is asked once more for the missing ones. */
+  const norm = qNorm, qs = [], first = db.subjects.find(s => s.id === use[0].sid), rejected = [];
+  const asked = it => { const sb = db.subjects.find(s => s.id === it.sid); return sb ? (sb.bank || []).filter(q => norm(q.topic) === norm(it.name)) : []; };
   ctBusy = true; render();
-  use.forEach((it, k) => { const sub = db.subjects.find(s => s.id === it.sid); if (!sub || qs.length >= 2) return;
-    (sub.bank || []).filter(q => norm(q.topic) === norm(it.name)).sort((a, b) => (b.wrong || 0) - (a.wrong || 0)).slice(0, 1).forEach(q => qs.push({ q, sid:it.sid, k })); });
-  const need = 5 - qs.length, first = db.subjects.find(s => s.id === use[0].sid), fromChat = Math.max(1, Math.ceil(need*.6));
   const notes = first && (first.notes || '').trim() ? topicNotes(first, first.topics.find(t => t.id === use[0].tid) || null, 3500) : '';
   const chatTxt = D.msgs.map(m => (m.r === 'u' ? 'Student: ' : 'Tutor: ')+m.t.slice(0, 900)).join('\n');
   try {
-    const g = parseJSON(await callAI('A student has just finished a tutoring chat. Write '+need+' multiple-choice questions to test what they learnt.\n'
-      + 'Topics (use these names exactly in "topic"): '+use.map(i => i.name).join('; ')+'.\n'
-      + 'At least '+fromChat+' of the questions must test points the tutor explained in THIS chat, using its own examples and facts. The others may cover the same topics more widely.\n'
-      + (notes ? 'The student’s notes, to check facts against:\n'+notes+'\n' : '')
-      + 'The chat:\n'+chatTxt+'\n\nDo not ask about anything the chat and notes do not support. Write maths in plain readable text (x², √x, ½, ×, ÷), never LaTeX. Return ONLY JSON: [{"topic":"","q":"","options":["","","",""],"answer":0,"why":""}] where answer is the index of the correct option.'));
-    (Array.isArray(g) ? g : (g && g.questions) || []).filter(x => x && x.q && Array.isArray(x.options) && x.options.length >= 2 && +x.answer >= 0 && +x.answer < x.options.length).slice(0, need).forEach(x => {
-      const k = Math.max(0, use.findIndex(u => norm(u.name) === norm(x.topic))), it = use[k], sub = db.subjects.find(s => s.id === it.sid);
-      const q = { id:uid(), topic:it.name, q:String(x.q), options:x.options.map(String), answer:+x.answer, why:String(x.why || ''), wrong:0, from:'chat' };
-      sub.bank = (sub.bank || []).concat([q]); qs.push({ q, sid:it.sid, k });
-    });
+    for (let tries = 0; tries < 2 && qs.length < 5; tries++){
+      const need = 5 - qs.length, fromChat = Math.max(1, Math.ceil(need*.6));
+      const g = parseJSON(await callAI('A student has just finished a tutoring chat. Write '+need+' multiple-choice questions to test what they learnt.\n'
+        + 'Topics (use these names exactly in "topic"): '+use.map(i => i.name).join('; ')+'.\n'
+        + 'At least '+fromChat+' of the questions must test points the tutor explained in THIS chat, using its own examples and facts. The others may cover the same topics more widely.\n'
+        + 'Give variety so the student builds both recall and understanding: some questions check a fact or definition, some ask why or how, and at least one applies the idea to a new situation. No two questions may test the same point or follow the same pattern.\n'
+        + (notes ? 'The student’s notes, to check facts against:\n'+notes+'\n' : '')
+        + use.map((i, k) => qAvoid(asked(i).slice(-12).concat(rejected.filter(r => r.k === k)).slice(-15))).join('')
+        + 'The chat:\n'+chatTxt+'\n\nDo not ask about anything the chat and notes do not support. Write maths in plain readable text (x², √x, ½, ×, ÷), never LaTeX. Return ONLY JSON: [{"topic":"","q":"","options":["","","",""],"answer":0,"why":""}] where answer is the index of the correct option.'));
+      for (const x of (Array.isArray(g) ? g : (g && g.questions) || [])){
+        if (qs.length >= 5) break;
+        if (!x || !x.q || !Array.isArray(x.options) || x.options.length < 2 || !(+x.answer >= 0 && +x.answer < x.options.length)) continue;
+        const k = Math.max(0, use.findIndex(u => norm(u.name) === norm(x.topic))), it = use[k], sub = db.subjects.find(s => s.id === it.sid);
+        if (asked(it).some(o => qSame(o.q, x.q)) || qs.some(e => qSame(e.q.q, x.q))){ rejected.push({ q:String(x.q), k }); continue; }
+        const q = { id:uid(), topic:it.name, q:String(x.q), options:x.options.map(String), answer:+x.answer, why:String(x.why || ''), wrong:0, from:'chat', use:'chat' };
+        sub.bank = (sub.bank || []).concat([q]); qs.push({ q, sid:it.sid, k });
+      }
+    }
   } catch(e){ toast(e && e.name === 'SyntaxError' ? 'The AI’s questions could not be read. Try again.' : (e && e.message) || 'Could not make the test.'); }
   ctBusy = false;
   if (!qs.length){ render(); return; }
@@ -2229,9 +2254,22 @@ document.addEventListener('click', e => {
   if (a==='phDel'){ const l = photoList(b.dataset.k); if (l) l.splice(+b.dataset.i, 1); }
   if (a==='rqDocDel') rqDocs.splice(+b.dataset.i, 1);
   if (a==='spGo') spGo(b.dataset.s, b.dataset.t);
-  if (a==='spGoOwn'){ const s0 = document.getElementById('spSub'), t0 = document.getElementById('spTop'); if (s0 && t0) spGo(s0.value, t0.value); }
+  if (a==='spGoOwn'){   // 2.9.30: a typed topic is found or created in the chosen subject, so every subject can be studied
+    const s0 = document.getElementById('spSub'), t0 = document.getElementById('spTop'), n0 = document.getElementById('spNew'), sub = s0 && db.subjects.find(x => x.id === s0.value);
+    if (sub){
+      const typed = ((n0 && n0.value) || '').trim().slice(0, 60); let tid = t0 && !typed ? t0.value : '', made = false;
+      if (!tid){
+        const name = typed || 'Overview', same = sub.topics.find(x => x.name.trim().toLowerCase() === name.toLowerCase());
+        if (same) tid = same.id; else { tid = uid(); sub.topics.push({ id:tid, name, status:'learning' }); made = true; save(); }
+      }
+      spGo(sub.id, tid); if (sp && made) sp.made = true;
+    }
+  }
   if (a==='goStudy'){ tab = 'study'; enterNext = true; }
-  if (a==='spStop'){ sp = null; }
+  if (a==='spStop'){   // a topic that was made just for this session goes again if nothing was saved
+    if (sp && sp.made && sp.step !== 'done'){ const sub = db.subjects.find(x => x.id === sp.sid); if (sub) sub.topics = sub.topics.filter(x => x.id !== sp.tid); }
+    sp = null;
+  }
   if (a==='spNew'){ sp = null; }
   if (a==='spToday'){ sp = null; tab = 'today'; enterNext = true; }
   if (a==='spStep' && sp){ sp.step = b.dataset.v; if (sp.step === 'notes' && sp.hadNotes === false){ tutorSub = sp.sid; tutorTopic = sp.tid; db.ui.sec = db.ui.sec || {}; db.ui.sec.tutor = true; } }
